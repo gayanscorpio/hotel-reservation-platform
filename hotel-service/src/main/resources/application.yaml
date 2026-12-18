@@ -1,0 +1,44 @@
+server:
+  port: ${PORT:9100}
+
+spring:
+  application:
+    name: hotel-service
+  config:
+    import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+  datasource:
+    url: ${HOTEL_DB_URL:jdbc:mysql://localhost:3306/hotel_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${HOTEL_DB_USER:user}
+    password: ${HOTEL_DB_PASSWORD:password}
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URI:http://localhost:9000/auth/jwks}
+          audiences: hotel-platform
+
+hold:
+  sweep-ms: 30000
+  sweep-grace-seconds: 120       # the booking service gets 2 extra minutes to release its own holds first
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true

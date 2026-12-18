@@ -1,0 +1,86 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  config:
+    import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}        # used by the rate limiter
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URI:http://localhost:9000/auth/jwks}   # public keys of the auth service
+          audiences: hotel-platform
+  cloud:
+    gateway:
+      server:
+        webflux:
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                allowed-origins: ${UI_ORIGIN:http://localhost:5173}
+                allowed-methods: GET,POST,PUT,DELETE,OPTIONS
+                allowed-headers: "*"
+                allow-credentials: true
+          routes:
+            # Each route: where the call goes (lb:// = look the service up in Eureka; on Kubernetes an http:// URL is injected).
+            - id: auth
+              uri: ${ROUTES_AUTH_URI:lb://auth-service}
+              predicates:
+                - Path=/api/auth/**
+              filters:
+                - RewritePath=/api/auth/(?<segment>.*), /auth/$\{segment}
+                - name: RequestRateLimiter            # brute-force protection for login: 5 per second, bursts of 20
+                  args:
+                    redis-rate-limiter.replenishRate: 5
+                    redis-rate-limiter.burstCapacity: 20
+                    key-resolver: "#{@ipKeyResolver}"
+            - id: hotels
+              uri: ${ROUTES_HOTEL_URI:lb://hotel-service}
+              predicates:
+                - Path=/api/hotels/**, /api/manage/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 20
+                    redis-rate-limiter.burstCapacity: 60
+                    key-resolver: "#{@ipKeyResolver}"
+            - id: bookings
+              uri: ${ROUTES_BOOKING_URI:lb://booking-service}
+              predicates:
+                - Path=/api/bookings/**
+              filters:
+                - name: RequestRateLimiter            # also limits hold hoarding by bots
+                  args:
+                    redis-rate-limiter.replenishRate: 10
+                    redis-rate-limiter.burstCapacity: 30
+                    key-resolver: "#{@ipKeyResolver}"
+            - id: payments
+              uri: ${ROUTES_PAYMENT_URI:lb://payment-service}
+              predicates:
+                - Path=/api/payments/**
+            - id: support
+              uri: ${ROUTES_NOTIFICATION_URI:lb://notification-service}
+              predicates:
+                - Path=/api/support/**
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true

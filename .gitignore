@@ -1,0 +1,18 @@
+# build output
+target/
+dist/
+node_modules/
+# IDE and OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+# logs
+*.log
+# secrets: never commit
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks

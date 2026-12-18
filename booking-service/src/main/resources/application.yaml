@@ -1,0 +1,61 @@
+server:
+  port: ${PORT:9200}
+
+spring:
+  application:
+    name: booking-service
+  config:
+    import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+  datasource:
+    url: ${BOOKING_DB_URL:jdbc:mysql://localhost:3306/booking_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${BOOKING_DB_USER:user}
+    password: ${BOOKING_DB_PASSWORD:password}
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
+    producer:
+      acks: all                       # the broker confirms only when all in-sync replicas have the message
+    consumer:
+      auto-offset-reset: earliest
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URI:http://localhost:9000/auth/jwks}
+          audiences: hotel-platform
+
+booking:
+  hold-seconds: 600                   # BR-3: a room is held for 10 minutes
+  pay-hold-seconds: 900               # extended to 15 minutes once a payment starts
+  expiry-sweep-ms: 20000
+
+outbox:
+  poll-ms: 500
+
+clients:
+  auth:
+    base-url: ${CLIENTS_AUTH_BASEURL:http://auth-service}
+    client-id: booking-service
+    client-secret: ${BOOKING_CLIENT_SECRET:booking-secret-dev}
+  hotel:
+    base-url: ${CLIENTS_HOTEL_BASEURL:http://hotel-service}
+  payment:
+    base-url: ${CLIENTS_PAYMENT_BASEURL:http://payment-service}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
