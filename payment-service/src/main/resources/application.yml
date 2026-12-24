@@ -1,0 +1,75 @@
+# =============================================================================
+# payment-service application.yml
+# Local (IDE) values. In Docker/Kubernetes the same keys are overridden by environment variables
+# (SPRING_DATASOURCE_URL, SPRING_KAFKA_BOOTSTRAP_SERVERS, EUREKA_CLIENT_SERVICEURL_DEFAULTZONE ...).
+# Keep the security/kafka/outbox parts identical in spirit to booking-service's application.yml.
+# =============================================================================
+server:
+  port: 9300                       # payment-service port (booking uses 9200, hotel 9100, auth 9000)
+
+spring:
+  application:
+    name: payment-service          # the name other services and Eureka know us by
+  config:
+    import: "optional:configserver:http://localhost:8888"   # central config; optional = start without it
+  datasource:
+    url: jdbc:mysql://localhost:3306/payment_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: ${PAYMENT_DB_USERNAME:root}       # change to your local MySQL login
+    password: ${PAYMENT_DB_PASSWORD:password}
+  flyway:
+    enabled: true                  # create/upgrade the tables from db/migration/*.sql at startup
+  kafka:
+    bootstrap-servers: localhost:9094           # from your computer; Docker overrides with kafka:9092
+    consumer:
+      group-id: payment-service
+      auto-offset-reset: earliest  # a new consumer group reads old refund requests too (nothing is missed)
+      enable-auto-commit: false    # the listener container commits after the message was handled
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Where to download auth-service's public key to verify tokens.
+          # TODO: if booking-service's yml uses other key names for the JWKS address / audience, copy those instead.
+          jwk-set-uri: http://localhost:9000/auth/jwks
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info       # never expose env / heapdump
+  endpoint:
+    health:
+      probes:
+        enabled: true              # /actuator/health/liveness and /readiness for Kubernetes
+
+outbox:
+  poll-ms: 500                     # how often the outbox relay (platform-common) sends saved events to Kafka
+
+payment:
+  allowed-currencies: NZD
+  max-amount-cents: 50000000       # reject anything above NZD 500,000.00 (sanity limit)
+  intent-ttl-seconds: 1800         # a payment request that was never confirmed within 30 min can no longer be confirmed
+  security:
+    internal-callers: booking-service   # JWT subjects allowed to call /internal/** (the booking-service client-id)
+  provider:
+    type: simulated                # simulated = built-in fake provider. A real provider = another PaymentProvider bean.
+    simulated-latency-ms: 200      # pretend the provider takes this long
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}   # shared secret for /webhooks/provider (empty = webhook disabled)
+  reconcile:
+    delay-ms: 30000                # the reconciliation job runs every 30 s
+    unknown-after-seconds: 60      # a payment stuck in PROCESSING/UNKNOWN this long gets checked at the provider
+    not-found-grace-seconds: 300   # provider has no record of it after 5 min -> treat as failed (no money taken)
+    refund-retry-after-seconds: 60 # a refund not finished after this long is retried
+    batch-size: 50

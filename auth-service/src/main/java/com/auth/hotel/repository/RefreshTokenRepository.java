@@ -34,9 +34,17 @@ public class RefreshTokenRepository {
 				""").param("hash", tokenHash).query(RefreshRow.class).optional();
 	}
 
-	public void revoke(String id) {
-		jdbc.sql("update refresh_token set revoked_at = :now where id = :id and revoked_at is null")
-				.param("now", Times.nowUtc()).param("id", id).update();
+	/**
+	 * two same-token requests can both succeed and give you two valid refresh
+	 * tokens. That breaks the "one use only" rule that rotation depends on. With
+	 * it, exactly one request wins.
+	 * 
+	 * @param id
+	 * @return
+	 */
+	public boolean revoke(String id) {
+		return jdbc.sql("update refresh_token set revoked_at = :now where id = :id and revoked_at is null")
+				.param("now", Times.nowUtc()).param("id", id).update() == 1;
 	}
 
 	/**

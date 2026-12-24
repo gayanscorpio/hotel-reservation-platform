@@ -67,12 +67,25 @@ public class AuthController {
 		this.refreshTtlDays = refreshTtlDays;
 	}
 
+	/**
+	 * Creates a guest account. The password is stored only as a BCrypt hash
+	 * (strength 10).
+	 * 
+	 * @param r
+	 * @return
+	 */
 	@PostMapping("/register")
 	@org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.CREATED)
 	public UserView register(@Valid @RequestBody RegisterRequest r) {
 		return auth.register(r.email(), r.password(), r.fullName());
 	}
 
+	/**
+	 * Checks email and password. Returns an access token and sets a refresh cookie.
+	 * 
+	 * @param r
+	 * @return
+	 */
 	@PostMapping("/login")
 	public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest r) {
 		return withCookie(auth.login(r.email(), r.password()));
@@ -80,7 +93,8 @@ public class AuthController {
 
 	/**
 	 * The browser calls this on page load and when the access token expires. The
-	 * refresh token travels as an HttpOnly cookie.
+	 * refresh token travels as an HttpOnly cookie. Swaps the refresh cookie for a
+	 * new access token without asking for the password again.
 	 */
 	@PostMapping("/refresh")
 	public ResponseEntity<LoginResponse> refresh(@CookieValue(name = COOKIE, required = false) String refreshToken,
@@ -89,15 +103,30 @@ public class AuthController {
 		return withCookie(auth.refresh(refreshToken));
 	}
 
+	/**
+	 * Ends the refresh session and clears the cookie.
+	 * 
+	 * @param refreshToken
+	 * @param requestedWith
+	 * @return
+	 */
 	@PostMapping("/logout")
 	public ResponseEntity<Void> logout(@CookieValue(name = COOKIE, required = false) String refreshToken,
 			@RequestHeader(value = "X-Requested-With", required = false) String requestedWith) {
 		requireAjax(requestedWith);
 		auth.logout(refreshToken);
+
+		// Sends a cookie with an empty value and a lifetime of zero (Max-Age=0). The
+		// browser then deletes the refresh cookie.
 		return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO).toString()).build();
 	}
 
-	/** Public keys: every other service downloads this to verify our signatures. */
+	/**
+	 * 
+	 * Public keys: every other service downloads this to verify our signatures.
+	 * Accessed by every service, api-gateway
+	 */
+
 	@GetMapping(value = "/jwks", produces = MediaType.APPLICATION_JSON_VALUE)
 	public String jwks() {
 		return keys.publicJwks();
@@ -112,6 +141,9 @@ public class AuthController {
 	/**
 	 * OAuth2 client-credentials style endpoint for service-to-service calls (not
 	 * reachable through the gateway).
+	 * 
+	 * Gives a service its own token after it shows its client id and secret. :
+	 * booking-service and other services
 	 */
 	@PostMapping(value = "/token", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
 	public Map<String, Object> serviceToken(
@@ -127,6 +159,7 @@ public class AuthController {
 		if (!ok) {
 			throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CLIENT", "Unknown client or wrong secret");
 		}
+		// return the sign token
 		return Map.of("access_token", tokens.serviceToken(credentials[0]), "token_type", "Bearer", "expires_in",
 				tokens.accessTtlSeconds());
 	}
