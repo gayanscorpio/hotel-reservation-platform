@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import * as api from '../api/api';
+import { api } from '../api/api';
 import { toProblem } from '../api/http';
 import HotelCard from '../components/HotelCard';
 import SearchForm from '../components/SearchForm';

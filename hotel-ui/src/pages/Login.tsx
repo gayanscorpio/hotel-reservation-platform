@@ -34,7 +34,7 @@ export default function Login() {
       nav(from, { replace: true });
     } catch (err) {
       const p = toProblem(err);
-      setFields(p.fields);
+      setFields(p.fields ?? {});
       setError(p.status === 401 ? 'Email or password is incorrect.' : p.message);
     } finally {
       setBusy(false);

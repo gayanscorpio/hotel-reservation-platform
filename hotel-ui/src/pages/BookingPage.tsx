@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
-import * as api from '../api/api';
+import { api } from '../api/api';
 import { toProblem } from '../api/http';
 import ConfirmDialog from '../components/ConfirmDialog';
 import Countdown from '../components/Countdown';

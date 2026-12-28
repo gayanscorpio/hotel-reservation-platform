@@ -96,6 +96,9 @@ export interface Booking {
   currency: string;
   guestName: string;
   guestEmail: string;
+  canPay?: boolean;
+  canCancel?: boolean;
+  paymentId?: string | null;
   holdExpiresAt: string | null; // ISO UTC
   createdAt: string;
   failureCode?: string | null;

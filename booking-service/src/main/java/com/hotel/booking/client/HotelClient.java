@@ -8,6 +8,7 @@ import com.hotel.common.web.ApiException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cloud.client.loadbalancer.LoadBalanced;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -45,7 +46,7 @@ public class HotelClient {
     private final int holdSeconds;      // booking.hold-seconds     (600  = 10 minutes)
     private final int payHoldSeconds;   // booking.pay-hold-seconds (900  = 15 minutes)
 
-    public HotelClient(RestClient.Builder builder, ServiceTokenProvider tokens,
+    public HotelClient(@LoadBalanced RestClient.Builder builder, ServiceTokenProvider tokens,
                        @Value("${clients.hotel.base-url}") String baseUrl,
                        @Value("${booking.hold-seconds}") int holdSeconds,
                        @Value("${booking.pay-hold-seconds}") int payHoldSeconds) {

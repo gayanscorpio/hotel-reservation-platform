@@ -3,24 +3,29 @@ package com.hotel.booking.config;
 import org.springframework.cloud.client.loadbalancer.LoadBalanced;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Scope;
+import org.springframework.context.annotation.Primary;
 import org.springframework.web.client.RestClient;
 
 @Configuration
 public class HttpClientsConfig {
 
 	/**
-	 * Builder shared by HotelClient, PaymentClient and ServiceTokenProvider.
-	 * 
-	 * @LoadBalanced lets "http://hotel-service" resolve through Eureka. Prototype
-	 *               scope is required: each client calls builder.baseUrl(...),
-	 *               which changes the builder, so a shared singleton would give all
-	 *               three clients the same base URL.
+	 * Plain builder: used by Eureka itself and by any client that calls a fixed
+	 * URL.
 	 */
 	@Bean
-	@Scope("prototype")
-	@LoadBalanced
-	RestClient.Builder restClientBuilder() {
+	@Primary
+	RestClient.Builder plainRestClientBuilder() {
 		return RestClient.builder();
+	}
+
+	/**
+	 * Load-balanced builder: turns "http://hotel-service" into a real host and port
+	 * from Eureka.
+	 */
+	@Bean
+	@LoadBalanced
+	RestClient.Builder loadBalancedRestClientBuilder(OutboundCallLogger outboundLogger) {
+		return RestClient.builder().requestInterceptor(outboundLogger);
 	}
 }

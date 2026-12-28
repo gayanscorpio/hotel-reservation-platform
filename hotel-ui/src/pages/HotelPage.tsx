@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import * as api from '../api/api';
+import { api } from '../api/api';
 import { toProblem } from '../api/http';
 import { useAuth } from '../auth/AuthContext';
 import RoomRow from '../components/RoomRow';

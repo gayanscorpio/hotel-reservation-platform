@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import * as api from '../api/api';
+import { api } from '../api/api';
 import { toProblem } from '../api/http';
 import Spinner from '../components/Spinner';
 import StatusBadge from '../components/StatusBadge';

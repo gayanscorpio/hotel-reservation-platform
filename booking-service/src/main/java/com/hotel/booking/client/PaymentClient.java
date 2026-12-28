@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.cloud.client.loadbalancer.LoadBalanced;
 
 import java.util.function.Supplier;
 
@@ -35,7 +36,7 @@ public class PaymentClient {
     private final RestClient http;
     private final ServiceTokenProvider tokens;
 
-    public PaymentClient(RestClient.Builder builder, ServiceTokenProvider tokens,
+    public PaymentClient(@LoadBalanced RestClient.Builder builder, ServiceTokenProvider tokens,
                          @Value("${clients.payment.base-url}") String baseUrl) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2_000);

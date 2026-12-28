@@ -17,12 +17,13 @@ public class SecurityConfig {
 	SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
 		return http.csrf(c -> c.disable()) // stateless, bearer tokens only
 				.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-				.authorizeHttpRequests(a -> a.requestMatchers("/actuator/health/**").permitAll()
-						.requestMatchers(HttpMethod.GET, "/api/hotels/**").permitAll() // search and hotel pages are
-																						// public
-						.requestMatchers("/internal/**").hasRole("SERVICE") // only other services (service token)
-						.requestMatchers("/api/manage/**").hasAnyRole("HOTEL_MANAGER", "ADMIN").anyRequest()
-						.authenticated())
+				.authorizeHttpRequests(
+						a -> a.requestMatchers("/error").permitAll().requestMatchers("/actuator/health/**").permitAll()
+								.requestMatchers(HttpMethod.GET, "/api/hotels/**").permitAll() // search and hotel pages are public
+								.requestMatchers("/internal/**").hasRole("SERVICE") // only other services (service
+																					// token)
+								.requestMatchers("/api/manage/**").hasAnyRole("HOTEL_MANAGER", "ADMIN").anyRequest()
+								.authenticated())
 				.oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(JwtAuthConverter.create()))).build();
 	}
 

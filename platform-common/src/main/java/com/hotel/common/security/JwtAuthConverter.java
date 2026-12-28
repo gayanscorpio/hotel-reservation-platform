@@ -18,6 +18,10 @@ public final class JwtAuthConverter {
 	private JwtAuthConverter() {
 	}
 
+	/**
+	 * This reads the roles claim and adds the ROLE_ prefix, so SERVICE becomes ROLE_SERVICE.
+	 * @return
+	 */
 	public static JwtAuthenticationConverter create() {
 		JwtGrantedAuthoritiesConverter scopes = new JwtGrantedAuthoritiesConverter();
 		JwtAuthenticationConverter converter = new JwtAuthenticationConverter();

@@ -8,12 +8,14 @@ spring:
     import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
   datasource:
     url: ${BOOKING_DB_URL:jdbc:mysql://localhost:3306/booking_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
-    username: ${BOOKING_DB_USER:user}
+    username: ${BOOKING_DB_USER:root}
     password: ${BOOKING_DB_PASSWORD:password}
   flyway:
     enabled: true
   kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
+    # Must match the port your Kafka broker publishes on (the docker run command I gave uses 9092).
+    # If your own compose file uses 9094, keep 9094.
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
     producer:
       acks: all                       # the broker confirms only when all in-sync replicas have the message
     consumer:
@@ -22,6 +24,7 @@ spring:
     oauth2:
       resourceserver:
         jwt:
+          # A real address: Spring downloads the public keys with a plain HTTP client that knows nothing about Eureka.
           jwk-set-uri: ${AUTH_JWKS_URI:http://localhost:9000/auth/jwks}
           audiences: hotel-platform
 
@@ -34,10 +37,11 @@ outbox:
   poll-ms: 500
 
 clients:
+  # These use Eureka names: the load-balanced RestClient builder resolves them.
   auth:
     base-url: ${CLIENTS_AUTH_BASEURL:http://auth-service}
     client-id: booking-service
-    client-secret: ${BOOKING_CLIENT_SECRET:booking-secret-dev}
+    client-secret: ${BOOKING_CLIENT_SECRET:booking-secret-dev}   # dev value only; set the real one in the environment
   hotel:
     base-url: ${CLIENTS_HOTEL_BASEURL:http://hotel-service}
   payment:
@@ -59,3 +63,8 @@ management:
     health:
       probes:
         enabled: true
+
+logging:
+  level:
+    com.hotel.booking: DEBUG
+    outbound: INFO                                    # one

@@ -8,7 +8,7 @@ spring:
     import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
   datasource:
     url: ${AUTH_DB_URL:jdbc:mysql://localhost:3306/auth_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
-    username: ${AUTH_DB_USER:username}
+    username: ${AUTH_DB_USER:root}
     password: ${AUTH_DB_PASSWORD:password}
   flyway:
     enabled: true                # creates the tables from db/migration at start-up

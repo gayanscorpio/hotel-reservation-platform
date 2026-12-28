@@ -40,7 +40,8 @@ public class SecurityConfig {
 				// header, which a
 				// cross-site form cannot send: that is the CSRF protection here.
 				.csrf(c -> c.disable()).sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-				.authorizeHttpRequests(a -> a.requestMatchers(HttpMethod.GET, "/actuator/health/**").permitAll()
+				.authorizeHttpRequests(a -> a.requestMatchers("/error").permitAll()
+						.requestMatchers(HttpMethod.GET, "/actuator/health/**").permitAll()
 						.requestMatchers(HttpMethod.GET, "/auth/jwks").permitAll()
 						.requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login", "/auth/refresh",
 								"/auth/logout", "/auth/token")

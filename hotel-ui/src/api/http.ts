@@ -1,5 +1,20 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
-import type { AuthResponse } from "../types";
+import type { AuthResponse, Role } from "../types";
+
+
+/** What auth-service really sends for login and refresh. */
+export interface AuthApiResponse {
+  accessToken: string;
+  expiresIn: number;
+  user: { id: string; email: string; name: string; roles: Role[] };
+}
+
+/** Reshape it into the form the UI uses (fullName, expiresInSeconds). */
+export const toAuthResponse = (d: AuthApiResponse): AuthResponse => ({
+  accessToken: d.accessToken,
+  expiresInSeconds: d.expiresIn,
+  user: { id: d.user.id, email: d.user.email, fullName: d.user.name, roles: d.user.roles },
+});
 
 /**
  * HTTP layer.
@@ -38,14 +53,15 @@ let inflight: Promise<AuthResponse | null> | null = null;
 export function refreshSession(): Promise<AuthResponse | null> {
   if (!inflight) {
     inflight = axios
-      .post<AuthResponse>("/api/auth/refresh", null, {
+      .post<AuthApiResponse>("/api/auth/refresh", null, {
         withCredentials: true,
         headers: { "X-Requested-With": "XMLHttpRequest" },   // a cross-site form cannot send this header (CSRF protection)
       })
       .then((r) => {
-        accessToken = r.data.accessToken;
-        listener(r.data);
-        return r.data;
+        const a = toAuthResponse(r.data);
+        accessToken = a.accessToken;
+        listener(a);
+        return a;
       })
       .catch(() => {
         accessToken = null;
@@ -95,7 +111,7 @@ export function toProblem(e: unknown): ApiProblem {
         status: e.response.status,
         code: body?.code ?? "ERROR",
         message: body?.detail ?? "Something went wrong. Please try again.",
-        fields: body?.fields,
+        fields: body?.fields ?? {},
       };
     }
     return { status: 0, code: "NETWORK", message: "Cannot reach the server. Check your connection and try again." };
