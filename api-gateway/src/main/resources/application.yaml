@@ -63,6 +63,8 @@ spring:
               uri: ${ROUTES_PAYMENT_URI:lb://payment-service}
               predicates:
                 - Path=/api/payments/**
+              filters:
+                - StripPrefix=1        # /api/payments/x/confirm  ->  /payments/x/confirm
             - id: support
               uri: ${ROUTES_NOTIFICATION_URI:lb://notification-service}
               predicates:
