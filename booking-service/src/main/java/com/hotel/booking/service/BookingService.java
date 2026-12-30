@@ -41,14 +41,17 @@ public class BookingService {
     private final HotelClient hotels;
     private final PaymentClient payments;
     private final int payHoldSeconds;   // booking.pay-hold-seconds: hold length once payment starts (900 = 15 min)
+    private final int maxPaymentAttempts;   // booking.max-payment-attempts
+
 
     public BookingService(BookingRepository repo, BookingStateService states, HotelClient hotels,
-                          PaymentClient payments, @Value("${booking.pay-hold-seconds:900}") int payHoldSeconds) {
+                          PaymentClient payments, @Value("${booking.pay-hold-seconds:900}") int payHoldSeconds, @Value("${booking.max-payment-attempts:3}") int maxPaymentAttempts) {
         this.repo = repo;
         this.states = states;
         this.hotels = hotels;
         this.payments = payments;
         this.payHoldSeconds = payHoldSeconds;
+        this.maxPaymentAttempts = maxPaymentAttempts;
     }
 
     /**
@@ -99,6 +102,10 @@ public class BookingService {
      */
     public PaymentIntentView pay(String userId, String ref) {
         Booking b = owned(userId, ref);
+        
+        if (b.paymentAttempt() >= maxPaymentAttempts) {
+            throw ApiException.conflict("TOO_MANY_ATTEMPTS", "Payment failed too many times. Please start a new booking.");
+        }
 
         if (b.status() == BookingStatus.PAYMENT_PENDING && b.paymentId() != null) {
             return new PaymentIntentView(b.paymentId(), b.totalCents(), b.currency(), "PAYMENT_PENDING");
