@@ -100,10 +100,6 @@ public class BookingService {
      */
     public PaymentIntentView pay(String userId, String ref) {
         Booking b = owned(userId, ref);
-        
-        if (b.paymentAttempt() >= maxPaymentAttempts) {
-            throw ApiException.conflict("TOO_MANY_ATTEMPTS", "Payment failed too many times. Please start a new booking.");
-        }
 
         if (b.status() == BookingStatus.PAYMENT_PENDING && b.paymentId() != null) {
             return new PaymentIntentView(b.paymentId(), b.totalCents(), b.currency(), "PAYMENT_PENDING");
