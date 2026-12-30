@@ -41,17 +41,15 @@ public class BookingService {
     private final HotelClient hotels;
     private final PaymentClient payments;
     private final int payHoldSeconds;   // booking.pay-hold-seconds: hold length once payment starts (900 = 15 min)
-    private final int maxPaymentAttempts;   // booking.max-payment-attempts
 
 
     public BookingService(BookingRepository repo, BookingStateService states, HotelClient hotels,
-                          PaymentClient payments, @Value("${booking.pay-hold-seconds:900}") int payHoldSeconds, @Value("${booking.max-payment-attempts:3}") int maxPaymentAttempts) {
+                          PaymentClient payments, @Value("${booking.pay-hold-seconds:900}") int payHoldSeconds) {
         this.repo = repo;
         this.states = states;
         this.hotels = hotels;
         this.payments = payments;
         this.payHoldSeconds = payHoldSeconds;
-        this.maxPaymentAttempts = maxPaymentAttempts;
     }
 
     /**
