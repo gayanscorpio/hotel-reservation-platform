@@ -41,17 +41,19 @@ public class BookingProcessManager {
 	private final BookingStateService states;
 	private final OutboxRepository outbox;
 	private final InboxRepository inbox;
+    private final BookingService bookings;      // used only to hand the room back (releaseStock) after the commit
 	private final int maxPaymentAttempts; // booking.max-payment-attempts: after this many failed attempts the failure
 											// is final
 
 	public BookingProcessManager(BookingRepository repo, HotelClient hotels, BookingStateService states,
-			OutboxRepository outbox, InboxRepository inbox,
+			OutboxRepository outbox, InboxRepository inbox, BookingService bookings,
 			@Value("${booking.max-payment-attempts:3}") int maxPaymentAttempts) {
 		this.repo = repo;
 		this.hotels = hotels;
 		this.states = states;
 		this.outbox = outbox;
 		this.inbox = inbox;
+		this.bookings = bookings;
 		this.maxPaymentAttempts = maxPaymentAttempts;
 	}
 
@@ -191,9 +193,13 @@ public class BookingProcessManager {
 	// ---------------------------------------------------------------------------------------------
 
 	/**
-	 * Declined or provider error: PAYMENT_PENDING -> PAYMENT_FAILED so the guest
-	 * can retry while the hold lasts.
-	 */
+     * Declined or provider error.
+     *  - Attempt below the limit: PAYMENT_PENDING -> PAYMENT_FAILED. Nothing is published; the UI shows the error
+     *    and the guest can pay again while the hold lasts.
+     *  - Last allowed attempt: the booking ends. PAYMENT_PENDING -> EXPIRED, the stock is marked "release pending",
+     *    and BookingPaymentFailed (the one email) goes to the outbox, all in ONE transaction. After the commit the
+     *    room is handed back at once. BookingExpired is NOT published, so the guest gets a single email.
+     */
 	public void onPaymentFailed(IncomingEvent e) {
 		String ref = e.text("bookingRef");
 		String code = e.text("failureCode");
@@ -204,19 +210,27 @@ public class BookingProcessManager {
 		}
 
 		boolean finalFailure = b.paymentAttempt() >= maxPaymentAttempts; // attempts started so far, including this one
-
-		boolean moved = states.transition(ref, EnumSet.of(BookingStatus.PAYMENT_PENDING), BookingStatus.PAYMENT_FAILED,
-				"payment declined: " + code, code, () -> {
-					if (finalFailure) {
+		log.info("booking {} payment failed: attempt {} of max {} -> {}", ref, b.paymentAttempt(),
+                maxPaymentAttempts, finalFailure ? "FINAL, booking ends, room released" : "retry allowed, no email");
+		
+		boolean moved;
+		if (finalFailure) {
+			moved = states.transition(ref, EnumSet.of(BookingStatus.PAYMENT_PENDING), BookingStatus.EXPIRED,
+					"Payment failed on the last allowed attempt (" + code + "), room released", () -> {
+						repo.markStockReleasePending(ref);
 						Map<String, Object> data = Events.bookingData(b);
 						data.put("attempt", e.number("attempt"));
 						data.put("failureCode", code);
-						outbox.add(TOPIC, ref, "BookingPaymentFailed", data); // -> 'payment failed' email
-						log.info("booking {} payment failed: attempt {} of max {} -> {}", ref, b.paymentAttempt(), maxPaymentAttempts,
-						        finalFailure ? "FINAL, email event published" : "retry allowed, no email");
-					}
-					inbox.markProcessed(e.eventId(), CONSUMER); // always, in the same transaction
-				});
+						outbox.add(TOPIC, ref, "BookingPaymentFailed", data); // -> the one 'payment failed' email
+						inbox.markProcessed(e.eventId(), CONSUMER);
+					});
+			if (moved) {
+				bookings.releaseStock(ref); // remote call after the commit; if hotel-service is down, BookingJobs retries
+			}
+		} else {
+			moved = states.transition(ref, EnumSet.of(BookingStatus.PAYMENT_PENDING), BookingStatus.PAYMENT_FAILED,
+					"payment declined: " + code, code, () -> inbox.markProcessed(e.eventId(), CONSUMER));
+		}
 		if (!moved) {
 			done(e);
 		}
