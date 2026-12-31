@@ -1,0 +1,56 @@
+# notification-service. Local (IDE) values; Docker/Kubernetes override them with environment variables.
+server:
+  port: 9400                       # same as SERVER_PORT in the Dockerfile
+
+spring:
+  application:
+    name: notification-service     # name used by Eureka and by the gateway route lb://notification-service
+  config:
+    import: "optional:configserver:http://localhost:8888"
+  datasource:
+    url: jdbc:mysql://localhost:3306/notification_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: ${NOTIFICATION_DB_USERNAME:root}
+    password: ${NOTIFICATION_DB_PASSWORD:Scorpio123}
+  flyway:
+    enabled: true                  # creates the table from db/migration/V1__notification.sql
+  kafka:
+    bootstrap-servers: localhost:9094        # from your Mac; Docker overrides with kafka:9092
+    consumer:
+      group-id: notification-service         # our OWN group: we get every message, independent of payment-service
+      auto-offset-reset: earliest            # a new group reads old events too (the unique key stops duplicates)
+      enable-auto-commit: false              # commit only after the listener finished
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+  mail:
+    host: ${SPRING_MAIL_HOST:localhost}      # Mailpit in dev. A real provider later: host/port/user/password via env
+    port: ${SPRING_MAIL_PORT:1025}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: http://localhost:9000/auth/jwks
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+notification:
+  from: "NZ Hotels <no-reply@nzhotels.example>"   # sender shown to the guest
+  max-attempts: 5                  # SMTP tries before a row becomes FAILED
+  dispatch-ms: 2000                # how often the dispatcher looks for PENDING rows
+  retry-backoff-seconds: 30        # wait before the next try (multiplied by the attempt number)
+  stuck-after-seconds: 600         # a row in SENDING this long -> UNKNOWN (never resent automatically)
+  batch-size: 20
