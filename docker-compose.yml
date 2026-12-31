@@ -1,7 +1,8 @@
 # =============================================================================================
 # docker-compose.yml  -  runs the WHOLE hotel platform on one machine
 #
-#   First time:   cp .env.example .env
+#   First time:   cp .env.example .env                  (then fill in the passwords and secrets in .env)
+#   Check file:   docker compose config > /dev/null     (prints nothing when the YAML is valid)
 #   Start all:    docker compose up --build -d          (--build = build the images; -d = in the background)
 #   Look:         docker compose ps                     (STATUS should become "healthy")
 #   Logs:         docker compose logs -f booking-service
@@ -12,6 +13,7 @@
 #
 # Start order is controlled by "depends_on ... service_healthy": infrastructure first, then
 # config-server, discovery-server, auth-service, the business services, the gateway, and the UI last.
+# RULES: indent with SPACES only (never tabs). A line starting with # is a comment and is ignored.
 # =============================================================================================
 
 # "name" is the project name; Docker prefixes container, network and volume names with it.
@@ -20,11 +22,12 @@ name: hotel-platform
 # ---------------------------------------------------------------------------------------------
 # Reusable blocks ("anchors"). A line "&name" defines a block; "*name" (or "<<: *name") reuses it.
 # This avoids copying the same lines into every service.
+# Keys that start with "x-" are ignored by Docker Compose itself; they only hold the blocks.
 # ---------------------------------------------------------------------------------------------
 
 # Settings every Java service needs to find the platform pieces. In Docker, "localhost" would mean the
 # container itself, so we point to the other containers by their service names (Docker's built-in DNS).
-x-platform-env: &platform-env
+x-platform-env: &platform-env                                  # &platform-env = name of this block
   # Where to read central configuration (config-server). "optional:" = start anyway if it is down.
   SPRING_CONFIG_IMPORT: "optional:configserver:http://config-server:8888"
   # Where to register with / look up other services (Eureka).
@@ -38,135 +41,136 @@ x-platform-env: &platform-env
 
 # Settings for services that VERIFY tokens (everything except config-server and discovery-server).
 # They download auth-service's public key from this address to check token signatures.
-# TODO: the property name below is Spring's standard one. If your yml/platform-common uses a different key for the
-#       JWKS address, rename it here to match.
-x-jwt-env: &jwt-env
+x-jwt-env: &jwt-env                                            # &jwt-env = name of this block
+  # Spring's standard property name for the address of the public keys (JWKS) served by auth-service.
   SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: "http://auth-service:9000/auth/jwks"
 
 # Settings for services that use Kafka. "kafka:9092" is the INTERNAL address (inside Docker).
 # (From your own computer you use localhost:9094 instead; see the kafka service below.)
-x-kafka-env: &kafka-env
+x-kafka-env: &kafka-env                                        # &kafka-env = name of this block
+  # Overrides spring.kafka.bootstrap-servers from the service's own application.yml.
   SPRING_KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
 
 # Limits so one service cannot eat all the memory of your machine. Kubernetes gets the same numbers later.
-x-jvm-resources: &jvm-resources
-  deploy:
-    resources:
-      limits:
+x-jvm-resources: &jvm-resources                                # &jvm-resources = name of this block
+  deploy:                                                      # deployment settings
+    resources:                                                 # CPU / memory rules
+      limits:                                                  # hard limits
         memory: 768m     # hard ceiling; the JVM sees this and sizes its heap from it (75%, see Dockerfile)
-      reservations:
+      reservations:                                            # soft guarantees
         memory: 384m     # what Docker tries to guarantee
 
-services:
+services:                                                      # every container of the platform is listed below
 
   # ===========================================================================================
   # INFRASTRUCTURE: databases, cache, message broker, fake mailbox
   # ===========================================================================================
 
-  mysql:
+  mysql:                                                       # service name = host name other containers use ("mysql")
     # Official MySQL 8.4 (long-term support release). Has an ARM build for Apple Silicon.
-    image: mysql:8.4
+    image: mysql:8.4                                           # image downloaded from Docker Hub
     # Fixed container name makes "docker exec" commands easier (so do NOT scale this service).
-    container_name: hotel-mysql
+    container_name: hotel-mysql                                # the name shown by "docker ps"
     # Restart automatically after a crash or reboot, unless you stopped it yourself.
-    restart: unless-stopped
+    restart: unless-stopped                                    # restart policy
     # Extra mysqld options:
-    command:
+    command:                                                   # arguments passed to the MySQL server program
       - --character-set-server=utf8mb4        # full Unicode text
       - --collation-server=utf8mb4_0900_ai_ci # how text is compared/sorted
       - --default-time-zone=+00:00            # store and return times in UTC (the platform works in UTC)
-    environment:
+    environment:                                               # environment variables inside the container
       # Password of the MySQL "root" administrator (from .env).
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}              # ${...} is replaced with the value from your .env file
       # These are read by infra/mysql/init/01-create-databases.sh to create the per-service users.
-      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
-      HOTEL_DB_PASSWORD: ${HOTEL_DB_PASSWORD}
-      BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD}
-      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD}
-      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD}
-    ports:
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}                    # password for auth_user
+      HOTEL_DB_PASSWORD: ${HOTEL_DB_PASSWORD}                  # password for hotel_user
+      BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD}              # password for booking_user
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD}              # password for payment_user
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD}    # password for notification_user
+    ports:                                                     # publish container ports on your computer
       # "host:container". Lets you connect from your computer (DBeaver, mysql CLI) on localhost:3306.
       # Remove this line in shared environments so the database is not reachable from outside.
-      - "3306:3306"
-    volumes:
+      - "3306:3306"                                            # localhost:3306 -> MySQL
+    volumes:                                                   # storage mounted into the container
       # Named volume = the data survives "docker compose down" (only "down -v" deletes it).
-      - mysql-data:/var/lib/mysql
+      - mysql-data:/var/lib/mysql                              # the database files
       # Our init script runs once on the first start with an empty volume (":ro" = read-only).
-      - ./infra/mysql/init:/docker-entrypoint-initdb.d:ro
-    healthcheck:
+      # The folder infra/mysql/init must exist next to this file, or the databases will NOT be created.
+      - ./infra/mysql/init:/docker-entrypoint-initdb.d:ro      # creates auth_db, hotel_db, booking_db, payment_db, notification_db
+    healthcheck:                                               # how Docker decides "is MySQL ready?"
       # "mysqladmin ping" succeeds when MySQL accepts connections. Others wait for this.
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]  # $$ = a literal $ for the shell
+      interval: 10s                                            # check every 10 seconds
+      timeout: 5s                                              # one check may take at most 5 seconds
+      retries: 12                                              # 12 failed checks in a row = unhealthy
       start_period: 40s    # first start creates the data files and runs the init script
 
-  redis:
+  redis:                                                       # cache (host name "redis")
     # Small, fast cache (used by hotel-service for search results, and optionally the gateway).
-    image: redis:7-alpine
-    container_name: hotel-redis
-    restart: unless-stopped
+    image: redis:7-alpine                                      # small Redis image
+    container_name: hotel-redis                                # name shown by "docker ps"
+    restart: unless-stopped                                    # restart after a crash
     # --appendonly yes   also write changes to disk (data survives a restart)
     # --maxmemory 256mb --maxmemory-policy allkeys-lru   when full, drop the least recently used keys (it is a cache)
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
-    ports:
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]  # start options
+    ports:                                                     # publish ports on your computer
       - "6379:6379"        # for debugging from your computer; remove when not needed
-    volumes:
-      - redis-data:/data
-    healthcheck:
+    volumes:                                                   # storage
+      - redis-data:/data                                       # Redis files (named volume)
+    healthcheck:                                               # readiness test
       test: ["CMD", "redis-cli", "ping"]   # answers PONG when ready
-      interval: 10s
-      timeout: 3s
-      retries: 5
+      interval: 10s                                            # every 10 seconds
+      timeout: 3s                                              # at most 3 seconds per check
+      retries: 5                                               # 5 failures = unhealthy
 
-  kafka:
+  kafka:                                                       # message broker (host name "kafka")
     # Official Apache Kafka image, running in KRaft mode: one container is both broker and controller (no ZooKeeper).
-    image: apache/kafka:3.8.0
-    container_name: hotel-kafka
-    restart: unless-stopped
-    ports:
+    image: apache/kafka:3.8.0                                  # Kafka 3.8.0
+    container_name: hotel-kafka                                # name shown by "docker ps"
+    restart: unless-stopped                                    # restart after a crash
+    ports:                                                     # publish ports on your computer
       # EXTERNAL listener: use localhost:9094 from your computer (your booking yml already uses this address).
-      - "9094:9094"
-    environment:
+      - "9094:9094"                                            # localhost:9094 -> Kafka (for services run from the IDE)
+    environment:                                               # Kafka settings (KAFKA_ prefix = server.properties keys)
       # This node's id, and that it plays both roles.
-      KAFKA_NODE_ID: "1"
-      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_NODE_ID: "1"                                       # id of this broker
+      KAFKA_PROCESS_ROLES: "broker,controller"                 # one node does both jobs
       # Who votes in the controller quorum: node 1 at kafka:9093 (a single-node cluster).
-      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"           # only node 1 votes
       # The three doors Kafka opens: INTERNAL (other containers), CONTROLLER (cluster management), EXTERNAL (your computer).
-      KAFKA_LISTENERS: "INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094"
+      KAFKA_LISTENERS: "INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094"   # ports Kafka listens on
       # The addresses Kafka tells clients to use when they reconnect. Must be reachable FROM the client:
       # containers use kafka:9092, your computer uses localhost:9094.
-      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka:9092,EXTERNAL://localhost:9094"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka:9092,EXTERNAL://localhost:9094"   # addresses given to clients
       # Plain, unencrypted traffic for all doors (fine for local development only).
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT"
-      KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
-      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT"   # no TLS locally
+      KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"             # which door brokers use between themselves
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"            # which door the controller uses
       # One broker only, so internal topics can have just 1 copy.
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"              # copies of the offsets topic
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"      # copies of the transaction log
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"                 # minimum in-sync copies
       # Create a topic automatically the first time something uses it (convenient in development).
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"                  # booking.events / payment.events appear on first use
       # Do not wait before the first consumer-group rebalance (faster local start).
-      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
-    volumes:
-      - kafka-data:/var/lib/kafka/data
-    healthcheck:
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"              # no start delay
+    volumes:                                                   # storage
+      - kafka-data:/var/lib/kafka/data                         # messages survive a restart
+    healthcheck:                                               # readiness test
       # Succeeds when the broker answers an API-versions request.
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
-      interval: 15s
-      timeout: 10s
-      retries: 10
-      start_period: 30s
+      interval: 15s                                            # every 15 seconds
+      timeout: 10s                                             # at most 10 seconds per check
+      retries: 10                                              # 10 failures = unhealthy
+      start_period: 30s                                        # ignore failures during the first 30 seconds
 
-  mailpit:
+  mailpit:                                                     # fake mail server (host name "mailpit")
     # A fake SMTP server with a web inbox. Notification-service "sends" emails here; nothing leaves your computer.
     # (Same idea as MailHog, but maintained and available for ARM Macs.)
-    image: axllent/mailpit:latest
-    container_name: hotel-mailpit
-    restart: unless-stopped
-    ports:
+    image: axllent/mailpit:latest                              # Mailpit image
+    container_name: hotel-mailpit                              # name shown by "docker ps"
+    restart: unless-stopped                                    # restart after a crash
+    ports:                                                     # publish ports on your computer
       - "8025:8025"        # the web inbox: http://localhost:8025
       - "1025:1025"        # SMTP port (host side, for tests from your computer)
 
@@ -174,220 +178,212 @@ services:
   # PLATFORM SERVICES: configuration and discovery
   # ===========================================================================================
 
-  config-server:
-    build:
+  config-server:                                               # central configuration (host name "config-server")
+    build:                                                     # how to build the image from source
       context: .                              # repository root (the Dockerfile needs platform-common/ too)
       dockerfile: config-server/Dockerfile    # which Dockerfile to use
     image: hotel-platform/config-server:1.0.0 # name given to the built image
-    container_name: hotel-config-server
-    restart: unless-stopped
-    ports:
+    container_name: hotel-config-server                        # name shown by "docker ps"
+    restart: unless-stopped                                    # restart after a crash
+    ports:                                                     # publish ports on your computer
       - "8888:8888"                           # http://localhost:8888 (view served config while developing)
-    environment:
-      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info"
+    environment:                                               # environment variables
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info" # expose only health and info
     <<: *jvm-resources                         # memory limits from the block above
     # TODO: if the config-server serves files from a folder ("native" profile), mount that folder here, e.g.
     # volumes: ["./config-server/config-repo:/config-repo:ro"]  and set SPRING_CLOUD_CONFIG_SERVER_NATIVE_SEARCHLOCATIONS=file:/config-repo
 
-  discovery-server:
-    build:
-      context: .
-      dockerfile: discovery-server/Dockerfile
-    image: hotel-platform/discovery-server:1.0.0
-    container_name: hotel-discovery-server
-    restart: unless-stopped
-    ports:
+  discovery-server:                                            # Eureka (host name "discovery-server")
+    build:                                                     # how to build the image
+      context: .                                               # repository root
+      dockerfile: discovery-server/Dockerfile                  # which Dockerfile to use
+    image: hotel-platform/discovery-server:1.0.0               # name given to the built image
+    container_name: hotel-discovery-server                     # name shown by "docker ps"
+    restart: unless-stopped                                    # restart after a crash
+    ports:                                                     # publish ports on your computer
       - "8761:8761"                           # Eureka dashboard: http://localhost:8761
-    environment:
+    environment:                                               # environment variables
       # The Eureka server must not try to register with itself in a single-node setup.
-      EUREKA_CLIENT_REGISTER_WITH_EUREKA: "false"
-      EUREKA_CLIENT_FETCH_REGISTRY: "false"
-      SPRING_CONFIG_IMPORT: "optional:configserver:http://config-server:8888"
-      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info"
-    depends_on:
-      config-server:
+      EUREKA_CLIENT_REGISTER_WITH_EUREKA: "false"              # do not register itself
+      EUREKA_CLIENT_FETCH_REGISTRY: "false"                    # do not download its own registry
+      SPRING_CONFIG_IMPORT: "optional:configserver:http://config-server:8888"   # read central config
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info" # expose only health and info
+    depends_on:                                                # start order
+      config-server:                                           # needs config-server first
         condition: service_healthy            # wait until config-server reports healthy
-    <<: *jvm-resources
+    <<: *jvm-resources                                         # memory limits
 
   # ===========================================================================================
   # BUSINESS SERVICES
   # ===========================================================================================
 
-  auth-service:
-    build:
-      context: .
-      # NOTE: this folder must exist inside HotelReservationPlatform/ (move auth-service here from the old shop project).
-      dockerfile: auth-service/Dockerfile
-    image: hotel-platform/auth-service:1.0.0
-    container_name: hotel-auth-service
-    restart: unless-stopped
-    ports:
+  auth-service:                                                # sign-in and tokens (host name "auth-service")
+    build:                                                     # how to build the image
+      context: .                                               # repository root
+      dockerfile: auth-service/Dockerfile                      # which Dockerfile to use
+    image: hotel-platform/auth-service:1.0.0                   # name given to the built image
+    container_name: hotel-auth-service                         # name shown by "docker ps"
+    restart: unless-stopped                                    # restart after a crash
+    ports:                                                     # publish ports on your computer
       - "9000:9000"                           # sign-in / JWKS, also handy for curl tests
-    environment:
+    environment:                                               # environment variables
       <<: *platform-env                       # config server + Eureka settings
       # Database connection (the host name "mysql" is the database container).
       #   useSSL=false                    no TLS inside the private Docker network
       #   allowPublicKeyRetrieval=true    required by MySQL 8's default password method with a plain connection
       #   serverTimezone=UTC              exchange times in UTC
       SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/auth_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
-      SPRING_DATASOURCE_USERNAME: "auth_user"
-      SPRING_DATASOURCE_PASSWORD: "${AUTH_DB_PASSWORD}"
+      SPRING_DATASOURCE_USERNAME: "auth_user"                  # database login of this service
+      SPRING_DATASOURCE_PASSWORD: "${AUTH_DB_PASSWORD}"        # its password, from .env
       # Client secrets auth-service accepts from the other services (names must match your auth-service settings).
-      BOOKING_CLIENT_SECRET: "${BOOKING_CLIENT_SECRET}"
-      PAYMENT_CLIENT_SECRET: "${PAYMENT_CLIENT_SECRET}"
-      NOTIFICATION_CLIENT_SECRET: "${NOTIFICATION_CLIENT_SECRET}"
-    depends_on:
-      mysql: {condition: service_healthy}
-      config-server: {condition: service_healthy}
-      discovery-server: {condition: service_healthy}
-    <<: *jvm-resources
+      BOOKING_CLIENT_SECRET: "${BOOKING_CLIENT_SECRET}"        # booking-service proves who it is with this
+      PAYMENT_CLIENT_SECRET: "${PAYMENT_CLIENT_SECRET}"        # payment-service proves who it is with this
+      NOTIFICATION_CLIENT_SECRET: "${NOTIFICATION_CLIENT_SECRET}"   # notification-service proves who it is with this
+    depends_on:                                                # start order
+      mysql: {condition: service_healthy}                      # database ready
+      config-server: {condition: service_healthy}              # configuration ready
+      discovery-server: {condition: service_healthy}           # Eureka ready
+    <<: *jvm-resources                                         # memory limits
 
-  hotel-service:
-    build:
-      context: .
-      dockerfile: hotel-service/Dockerfile
-    image: hotel-platform/hotel-service:1.0.0
-    container_name: hotel-hotel-service
-    restart: unless-stopped
-    ports:
-      - "9100:9100"
-    environment:
+  hotel-service:                                               # hotels, rooms, stock (host name "hotel-service")
+    build:                                                     # how to build the image
+      context: .                                               # repository root
+      dockerfile: hotel-service/Dockerfile                     # which Dockerfile to use
+    image: hotel-platform/hotel-service:1.0.0                  # name given to the built image
+    container_name: hotel-hotel-service                        # name shown by "docker ps"
+    restart: unless-stopped                                    # restart after a crash
+    ports:                                                     # publish ports on your computer
+      - "9100:9100"                                            # direct access for tests
+    environment:                                               # environment variables
       <<: [*platform-env, *jwt-env]            # config + Eureka + token verification
       SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/hotel_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
-      SPRING_DATASOURCE_USERNAME: "hotel_user"
-      SPRING_DATASOURCE_PASSWORD: "${HOTEL_DB_PASSWORD}"
+      SPRING_DATASOURCE_USERNAME: "hotel_user"                 # database login of this service
+      SPRING_DATASOURCE_PASSWORD: "${HOTEL_DB_PASSWORD}"       # its password, from .env
       # Redis cache for search results (Spring Boot 3/4 property name).
-      SPRING_DATA_REDIS_HOST: "redis"
-      SPRING_DATA_REDIS_PORT: "6379"
-    depends_on:
-      mysql: {condition: service_healthy}
-      redis: {condition: service_healthy}
-      discovery-server: {condition: service_healthy}
-      auth-service: {condition: service_healthy}
-    <<: *jvm-resources
+      SPRING_DATA_REDIS_HOST: "redis"                          # host name of the Redis container
+      SPRING_DATA_REDIS_PORT: "6379"                           # Redis port
+    depends_on:                                                # start order
+      mysql: {condition: service_healthy}                      # database ready
+      redis: {condition: service_healthy}                      # cache ready
+      discovery-server: {condition: service_healthy}           # Eureka ready
+      auth-service: {condition: service_healthy}               # public keys available
+    <<: *jvm-resources                                         # memory limits
 
-  booking-service:
-    build:
-      context: .
-      dockerfile: booking-service/Dockerfile
-    image: hotel-platform/booking-service:1.0.0
-    container_name: hotel-booking-service
-    restart: unless-stopped
-    ports:
-      - "9200:9200"
-    environment:
-      <<: [*platform-env, *jwt-env, *kafka-env]
+  booking-service:                                             # bookings and the payment saga (host name "booking-service")
+    build:                                                     # how to build the image
+      context: .                                               # repository root
+      dockerfile: booking-service/Dockerfile                   # which Dockerfile to use
+    image: hotel-platform/booking-service:1.0.0                # name given to the built image
+    container_name: hotel-booking-service                      # name shown by "docker ps"
+    restart: unless-stopped                                    # restart after a crash
+    ports:                                                     # publish ports on your computer
+      - "9200:9200"                                            # direct access for tests
+    environment:                                               # environment variables
+      <<: [*platform-env, *jwt-env, *kafka-env]                # config + Eureka + tokens + Kafka address
       SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/booking_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
-      SPRING_DATASOURCE_USERNAME: "booking_user"
-      SPRING_DATASOURCE_PASSWORD: "${BOOKING_DB_PASSWORD}"
+      SPRING_DATASOURCE_USERNAME: "booking_user"               # database login of this service
+      SPRING_DATASOURCE_PASSWORD: "${BOOKING_DB_PASSWORD}"     # its password, from .env
       # The secret booking-service uses to get its service token from auth-service (used in your application.yml as ${BOOKING_CLIENT_SECRET:...}).
-      BOOKING_CLIENT_SECRET: "${BOOKING_CLIENT_SECRET}"
-    depends_on:
-      mysql: {condition: service_healthy}
-      kafka: {condition: service_healthy}
-      discovery-server: {condition: service_healthy}
-      auth-service: {condition: service_healthy}
-    <<: *jvm-resources
+      BOOKING_CLIENT_SECRET: "${BOOKING_CLIENT_SECRET}"        # service-to-service login
+    depends_on:                                                # start order
+      mysql: {condition: service_healthy}                      # database ready
+      kafka: {condition: service_healthy}                      # broker ready
+      discovery-server: {condition: service_healthy}           # Eureka ready
+      auth-service: {condition: service_healthy}               # tokens available
+    <<: *jvm-resources                                         # memory limits
 
-  # --- payment-service and notification-service are not written yet. ---
-  # "profiles: [later]" keeps them OUT of "docker compose up" until you enable them with:
-  #     docker compose --profile later up --build -d
-  # (Without a profile, Compose would fail because the folders do not exist yet.)
-
-  payment-service:
-    profiles: ["later"]
-    build:
-      context: .
-      dockerfile: payment-service/Dockerfile
-    image: hotel-platform/payment-service:1.0.0
-    container_name: hotel-payment-service
-    restart: unless-stopped
-    ports:
-      - "9300:9300"
-    environment:
-      <<: [*platform-env, *jwt-env, *kafka-env]
+  payment-service:                                             # payments and refunds (host name "payment-service")
+    build:                                                     # how to build the image
+      context: .                                               # repository root
+      dockerfile: payment-service/Dockerfile                   # which Dockerfile to use
+    image: hotel-platform/payment-service:1.0.0                # name given to the built image
+    container_name: hotel-payment-service                      # name shown by "docker ps"
+    restart: unless-stopped                                    # restart after a crash
+    ports:                                                     # publish ports on your computer
+      - "9300:9300"                                            # direct access for tests
+    environment:                                               # environment variables
+      <<: [*platform-env, *jwt-env, *kafka-env]                # config + Eureka + tokens + Kafka address
       SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/payment_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
-      SPRING_DATASOURCE_USERNAME: "payment_user"
-      SPRING_DATASOURCE_PASSWORD: "${PAYMENT_DB_PASSWORD}"
-      PAYMENT_CLIENT_SECRET: "${PAYMENT_CLIENT_SECRET}"
-    depends_on:
-      mysql: {condition: service_healthy}
-      kafka: {condition: service_healthy}
-      discovery-server: {condition: service_healthy}
-      auth-service: {condition: service_healthy}
-    <<: *jvm-resources
+      SPRING_DATASOURCE_USERNAME: "payment_user"               # database login of this service
+      SPRING_DATASOURCE_PASSWORD: "${PAYMENT_DB_PASSWORD}"     # its password, from .env
+      PAYMENT_CLIENT_SECRET: "${PAYMENT_CLIENT_SECRET}"        # service-to-service login
+    depends_on:                                                # start order
+      mysql: {condition: service_healthy}                      # database ready
+      kafka: {condition: service_healthy}                      # broker ready
+      discovery-server: {condition: service_healthy}           # Eureka ready
+      auth-service: {condition: service_healthy}               # tokens available
+    <<: *jvm-resources                                         # memory limits
 
-  notification-service:
-    profiles: ["later"]
-    build:
-      context: .
-      dockerfile: notification-service/Dockerfile
-    image: hotel-platform/notification-service:1.0.0
-    container_name: hotel-notification-service
-    restart: unless-stopped
-    ports:
-      - "9400:9400"
-    environment:
-      <<: [*platform-env, *jwt-env, *kafka-env]
+  notification-service:                                        # guest emails (host name "notification-service")
+    build:                                                     # how to build the image
+      context: .                                               # repository root (needs platform-common/ too)
+      dockerfile: notification-service/Dockerfile              # which Dockerfile to use
+    image: hotel-platform/notification-service:1.0.0           # name given to the built image
+    container_name: hotel-notification-service                 # name shown by "docker ps"
+    restart: unless-stopped                                    # restart after a crash
+    ports:                                                     # publish ports on your computer
+      - "9400:9400"                                            # direct access for tests
+    environment:                                               # ONE environment block only (a second one is a YAML error)
+      <<: [*platform-env, *jwt-env, *kafka-env]                # config + Eureka + tokens + Kafka address
       SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/notification_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
-      SPRING_DATASOURCE_USERNAME: "notification_user"
-      SPRING_DATASOURCE_PASSWORD: "${NOTIFICATION_DB_PASSWORD}"
-      NOTIFICATION_CLIENT_SECRET: "${NOTIFICATION_CLIENT_SECRET}"
+      SPRING_DATASOURCE_USERNAME: "notification_user"          # database login of this service
+      SPRING_DATASOURCE_PASSWORD: "${NOTIFICATION_DB_PASSWORD}"   # its password, from .env
+      NOTIFICATION_CLIENT_SECRET: "${NOTIFICATION_CLIENT_SECRET}" # service-to-service login (for later calls)
       # Send mail to the fake mailbox (Mailpit) instead of the internet.
-      SPRING_MAIL_HOST: "mailpit"
-      SPRING_MAIL_PORT: "1025"
-    depends_on:
-      mysql: {condition: service_healthy}
-      kafka: {condition: service_healthy}
-      mailpit: {condition: service_started}
-      discovery-server: {condition: service_healthy}
-    <<: *jvm-resources
+      SPRING_MAIL_HOST: "mailpit"                              # host name of the Mailpit container
+      SPRING_MAIL_PORT: "1025"                                 # Mailpit's SMTP port
+    depends_on:                                                # start order
+      mysql: {condition: service_healthy}                      # database ready
+      kafka: {condition: service_healthy}                      # broker ready
+      mailpit: {condition: service_started}                    # fake mailbox started (it has no healthcheck)
+      discovery-server: {condition: service_healthy}           # Eureka ready
+    <<: *jvm-resources                                         # memory limits
 
   # ===========================================================================================
   # ENTRY POINTS: gateway and website
   # ===========================================================================================
 
-  api-gateway:
-    build:
-      context: .
-      dockerfile: api-gateway/Dockerfile
-    image: hotel-platform/api-gateway:1.0.0
-    container_name: hotel-api-gateway
-    restart: unless-stopped
-    ports:
+  api-gateway:                                                 # the single entry point (host name "api-gateway")
+    build:                                                     # how to build the image
+      context: .                                               # repository root
+      dockerfile: api-gateway/Dockerfile                       # which Dockerfile to use
+    image: hotel-platform/api-gateway:1.0.0                    # name given to the built image
+    container_name: hotel-api-gateway                          # name shown by "docker ps"
+    restart: unless-stopped                                    # restart after a crash
+    ports:                                                     # publish ports on your computer
       - "8080:8080"                           # direct access for API tests; the website uses it through nginx
-    environment:
-      <<: [*platform-env, *jwt-env]
+    environment:                                               # environment variables
+      <<: [*platform-env, *jwt-env]                            # config + Eureka + token verification
       SPRING_DATA_REDIS_HOST: "redis"         # used if the gateway does rate limiting or caching
-    depends_on:
-      redis: {condition: service_healthy}
-      discovery-server: {condition: service_healthy}
-      auth-service: {condition: service_healthy}
-      hotel-service: {condition: service_healthy}
-      booking-service: {condition: service_healthy}
-    <<: *jvm-resources
+    depends_on:                                                # start order
+      redis: {condition: service_healthy}                      # cache ready
+      discovery-server: {condition: service_healthy}           # Eureka ready
+      auth-service: {condition: service_healthy}               # tokens available
+      hotel-service: {condition: service_healthy}              # route target ready
+      booking-service: {condition: service_healthy}            # route target ready
+    <<: *jvm-resources                                         # memory limits
 
-  hotel-ui:
-    build:
+  hotel-ui:                                                    # the website (React, served by nginx)
+    build:                                                     # how to build the image
       context: ./hotel-ui                     # this one only needs its own folder
-      dockerfile: Dockerfile
-    image: hotel-platform/hotel-ui:1.0.0
-    container_name: hotel-ui
-    restart: unless-stopped
-    ports:
+      dockerfile: Dockerfile                                   # Dockerfile inside hotel-ui/
+    image: hotel-platform/hotel-ui:1.0.0                       # name given to the built image
+    container_name: hotel-ui                                   # name shown by "docker ps"
+    restart: unless-stopped                                    # restart after a crash
+    ports:                                                     # publish ports on your computer
       - "3000:8080"                           # browser: http://localhost:3000  (nginx listens on 8080 inside)
-    depends_on:
-      api-gateway: {condition: service_healthy}
+    depends_on:                                                # start order
+      api-gateway: {condition: service_healthy}                # the API must be up first
 
 # ---------------------------------------------------------------------------------------------
 # Named volumes: storage managed by Docker that outlives the containers.
 # ---------------------------------------------------------------------------------------------
-volumes:
-  mysql-data:
-  redis-data:
-  kafka-data:
+volumes:                                                       # list of named volumes
+  mysql-data:                                                  # database files
+  redis-data:                                                  # Redis files
+  kafka-data:                                                  # Kafka messages
 
 # One private network for everything. Containers reach each other by service name (mysql, kafka, auth-service ...).
-networks:
-  default:
-    name: hotel-net
+networks:                                                      # network settings
+  default:                                                     # the network every service joins
+    name: hotel-net                                            # its fixed name
