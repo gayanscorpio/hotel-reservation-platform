@@ -277,14 +277,13 @@ services:                                                      # every container
     container_name: hotel-booking-service                      # name shown by "docker ps"
     restart: unless-stopped                                    # restart after a crash
     ports:                                                     # publish ports on your computer
-      - "9200:9200"                                            # direct access for tests
+      - "9200:9200"
+    env_file:
+      - ./env/booking.env          # username, password and client secret come from here, not from Git                                            # direct access for tests
+                                                # direct access for tests
     environment:                                               # environment variables
       <<: [*platform-env, *jwt-env, *kafka-env]                # config + Eureka + tokens + Kafka address
       SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/booking_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
-      SPRING_DATASOURCE_USERNAME: "booking_user"               # database login of this service
-      SPRING_DATASOURCE_PASSWORD: "${BOOKING_DB_PASSWORD}"     # its password, from .env
-      # The secret booking-service uses to get its service token from auth-service (used in your application.yml as ${BOOKING_CLIENT_SECRET:...}).
-      BOOKING_CLIENT_SECRET: "${BOOKING_CLIENT_SECRET}"        # service-to-service login
     depends_on:                                                # start order
       mysql: {condition: service_healthy}                      # database ready
       kafka: {condition: service_healthy}                      # broker ready
@@ -300,13 +299,13 @@ services:                                                      # every container
     container_name: hotel-payment-service                      # name shown by "docker ps"
     restart: unless-stopped                                    # restart after a crash
     ports:                                                     # publish ports on your computer
-      - "9300:9300"                                            # direct access for tests
+      - "9300:9300" 
+    env_file:
+      - ./env/payment.env          # username, password and client secret come from here, not from Git                                            # direct access for tests
+                                               # direct access for tests
     environment:                                               # environment variables
       <<: [*platform-env, *jwt-env, *kafka-env]                # config + Eureka + tokens + Kafka address
       SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/payment_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
-      SPRING_DATASOURCE_USERNAME: "payment_user"               # database login of this service
-      SPRING_DATASOURCE_PASSWORD: "${PAYMENT_DB_PASSWORD}"     # its password, from .env
-      PAYMENT_CLIENT_SECRET: "${PAYMENT_CLIENT_SECRET}"        # service-to-service login
     depends_on:                                                # start order
       mysql: {condition: service_healthy}                      # database ready
       kafka: {condition: service_healthy}                      # broker ready
@@ -322,14 +321,13 @@ services:                                                      # every container
     container_name: hotel-notification-service                 # name shown by "docker ps"
     restart: unless-stopped                                    # restart after a crash
     ports:                                                     # publish ports on your computer
-      - "9400:9400"                                            # direct access for tests
+      - "9400:9400"
+    env_file:
+      - ./env/notification.env          # username, password and client secret come from here, not from Git                                            # direct access for tests
     environment:                                               # ONE environment block only (a second one is a YAML error)
       <<: [*platform-env, *jwt-env, *kafka-env]                # config + Eureka + tokens + Kafka address
       SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/notification_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
-      SPRING_DATASOURCE_USERNAME: "notification_user"          # database login of this service
-      SPRING_DATASOURCE_PASSWORD: "${NOTIFICATION_DB_PASSWORD}"   # its password, from .env
-      NOTIFICATION_CLIENT_SECRET: "${NOTIFICATION_CLIENT_SECRET}" # service-to-service login (for later calls)
-      # Send mail to the fake mailbox (Mailpit) instead of the internet.
+     # Send mail to the fake mailbox (Mailpit) instead of the internet.
       SPRING_MAIL_HOST: "mailpit"                              # host name of the Mailpit container
       SPRING_MAIL_PORT: "1025"                                 # Mailpit's SMTP port
     depends_on:                                                # start order
