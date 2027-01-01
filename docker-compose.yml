@@ -83,7 +83,7 @@ services:                                                      # every container
     ports:                                                     # publish container ports on your computer
       # "host:container". Lets you connect from your computer (DBeaver, mysql CLI) on localhost:3306.
       # Remove this line in shared environments so the database is not reachable from outside.
-      - "3306:3306"                                            # localhost:3306 -> MySQL
+      - "3307:3306"                                            # localhost:3306 -> MySQL
     volumes:                                                   # storage mounted into the container
       # Named volume = the data survives "docker compose down" (only "down -v" deletes it).
       - mysql-data:/var/lib/mysql                              # the database files
@@ -340,6 +340,7 @@ services:                                                      # every container
     environment:                                               # environment variables
       <<: [*platform-env, *jwt-env]                            # config + Eureka + token verification
       SPRING_DATA_REDIS_HOST: "redis"         # used if the gateway does rate limiting or caching
+      UI_ORIGIN: "http://localhost:3000"      # the website's address in Docker; the yml default (5173) stays for the IDE
     depends_on:                                                # start order
       redis: {condition: service_healthy}                      # cache ready
       discovery-server: {condition: service_healthy}           # Eureka ready
