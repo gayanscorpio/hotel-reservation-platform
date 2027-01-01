@@ -1,8 +1,9 @@
 const nzd = new Intl.NumberFormat("en-NZ", { style: "currency", currency: "NZD" });
 
-/** 12345 -> "$123.45". Money is always integer cents in the backend; it is only turned into text here. */
-export const money = (cents: number): string => nzd.format(cents / 100);
-
+/** 12345 -> "$123.45". The currency defaults to NZD; money is stored as integer cents everywhere. */
+export function money(cents: number, currency = 'NZD'): string {
+  return new Intl.NumberFormat('en-NZ', { style: 'currency', currency }).format(cents / 100);
+}
 /** "2027-01-14" -> "Thu, 14 Jan 2027" (no time zone shift: it is a calendar date, not a moment). */
 export function formatDate(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);

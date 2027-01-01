@@ -23,7 +23,7 @@ export default function Header() {
       <div className="spacer" />
       {!ready ? null : user ? (
         <div className="row">
-          <span className="chip" title={user.email}>{user.name}</span>
+          <span className="chip" title={user.email}>{user.fullName}</span>
           <button className="btn secondary small" onClick={signOut}>Log out</button>
         </div>
       ) : (
