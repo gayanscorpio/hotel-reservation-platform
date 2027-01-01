@@ -1,7 +1,7 @@
 # =============================================================================================
 # docker-compose.yml  -  runs the WHOLE hotel platform on one machine
 #
-#   First time:   cp .env.example .env                  (then fill in the passwords and secrets in .env)
+#   First time:   ./infra/scripts/make-env.sh           (creates env/*.env with the secrets; they are git-ignored)
 #   Check file:   docker compose config > /dev/null     (prints nothing when the YAML is valid)
 #   Start all:    docker compose up --build -d          (--build = build the images; -d = in the background)
 #   Look:         docker compose ps                     (STATUS should become "healthy")
@@ -78,15 +78,8 @@ services:                                                      # every container
       - --character-set-server=utf8mb4        # full Unicode text
       - --collation-server=utf8mb4_0900_ai_ci # how text is compared/sorted
       - --default-time-zone=+00:00            # store and return times in UTC (the platform works in UTC)
-    environment:                                               # environment variables inside the container
-      # Password of the MySQL "root" administrator (from .env).
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}              # ${...} is replaced with the value from your .env file
-      # These are read by infra/mysql/init/01-create-databases.sh to create the per-service users.
-      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}                    # password for auth_user
-      HOTEL_DB_PASSWORD: ${HOTEL_DB_PASSWORD}                  # password for hotel_user
-      BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD}              # password for booking_user
-      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD}              # password for payment_user
-      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD}    # password for notification_user
+    env_file:                                                  # secrets are read from this file, NOT written here (file is git-ignored)
+      - ./env/mysql.env                                        # MYSQL_ROOT_PASSWORD and the five *_DB_PASSWORD values
     ports:                                                     # publish container ports on your computer
       # "host:container". Lets you connect from your computer (DBeaver, mysql CLI) on localhost:3306.
       # Remove this line in shared environments so the database is not reachable from outside.
@@ -226,6 +219,8 @@ services:                                                      # every container
     restart: unless-stopped                                    # restart after a crash
     ports:                                                     # publish ports on your computer
       - "9000:9000"                           # sign-in / JWKS, also handy for curl tests
+    env_file:                                                  # database login + the three client secrets it accepts
+      - ./env/auth.env
     environment:                                               # environment variables
       <<: *platform-env                       # config server + Eureka settings
       # Database connection (the host name "mysql" is the database container).
@@ -233,12 +228,6 @@ services:                                                      # every container
       #   allowPublicKeyRetrieval=true    required by MySQL 8's default password method with a plain connection
       #   serverTimezone=UTC              exchange times in UTC
       SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/auth_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
-      SPRING_DATASOURCE_USERNAME: "auth_user"                  # database login of this service
-      SPRING_DATASOURCE_PASSWORD: "${AUTH_DB_PASSWORD}"        # its password, from .env
-      # Client secrets auth-service accepts from the other services (names must match your auth-service settings).
-      BOOKING_CLIENT_SECRET: "${BOOKING_CLIENT_SECRET}"        # booking-service proves who it is with this
-      PAYMENT_CLIENT_SECRET: "${PAYMENT_CLIENT_SECRET}"        # payment-service proves who it is with this
-      NOTIFICATION_CLIENT_SECRET: "${NOTIFICATION_CLIENT_SECRET}"   # notification-service proves who it is with this
     depends_on:                                                # start order
       mysql: {condition: service_healthy}                      # database ready
       config-server: {condition: service_healthy}              # configuration ready
@@ -254,11 +243,11 @@ services:                                                      # every container
     restart: unless-stopped                                    # restart after a crash
     ports:                                                     # publish ports on your computer
       - "9100:9100"                                            # direct access for tests
+    env_file:                                                  # database login
+      - ./env/hotel.env
     environment:                                               # environment variables
       <<: [*platform-env, *jwt-env]            # config + Eureka + token verification
       SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/hotel_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
-      SPRING_DATASOURCE_USERNAME: "hotel_user"                 # database login of this service
-      SPRING_DATASOURCE_PASSWORD: "${HOTEL_DB_PASSWORD}"       # its password, from .env
       # Redis cache for search results (Spring Boot 3/4 property name).
       SPRING_DATA_REDIS_HOST: "redis"                          # host name of the Redis container
       SPRING_DATA_REDIS_PORT: "6379"                           # Redis port
@@ -277,10 +266,9 @@ services:                                                      # every container
     container_name: hotel-booking-service                      # name shown by "docker ps"
     restart: unless-stopped                                    # restart after a crash
     ports:                                                     # publish ports on your computer
-      - "9200:9200"
-    env_file:
-      - ./env/booking.env          # username, password and client secret come from here, not from Git                                            # direct access for tests
-                                                # direct access for tests
+      - "9200:9200"                                            # direct access for tests
+    env_file:                                                  # database login + its client secret
+      - ./env/booking.env
     environment:                                               # environment variables
       <<: [*platform-env, *jwt-env, *kafka-env]                # config + Eureka + tokens + Kafka address
       SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/booking_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
@@ -299,10 +287,9 @@ services:                                                      # every container
     container_name: hotel-payment-service                      # name shown by "docker ps"
     restart: unless-stopped                                    # restart after a crash
     ports:                                                     # publish ports on your computer
-      - "9300:9300" 
-    env_file:
-      - ./env/payment.env          # username, password and client secret come from here, not from Git                                            # direct access for tests
-                                               # direct access for tests
+      - "9300:9300"                                            # direct access for tests
+    env_file:                                                  # database login + its client secret
+      - ./env/payment.env
     environment:                                               # environment variables
       <<: [*platform-env, *jwt-env, *kafka-env]                # config + Eureka + tokens + Kafka address
       SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/payment_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
@@ -321,13 +308,13 @@ services:                                                      # every container
     container_name: hotel-notification-service                 # name shown by "docker ps"
     restart: unless-stopped                                    # restart after a crash
     ports:                                                     # publish ports on your computer
-      - "9400:9400"
-    env_file:
-      - ./env/notification.env          # username, password and client secret come from here, not from Git                                            # direct access for tests
+      - "9400:9400"                                            # direct access for tests
+    env_file:                                                  # database login + its client secret
+      - ./env/notification.env
     environment:                                               # ONE environment block only (a second one is a YAML error)
       <<: [*platform-env, *jwt-env, *kafka-env]                # config + Eureka + tokens + Kafka address
       SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/notification_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
-     # Send mail to the fake mailbox (Mailpit) instead of the internet.
+      # Send mail to the fake mailbox (Mailpit) instead of the internet.
       SPRING_MAIL_HOST: "mailpit"                              # host name of the Mailpit container
       SPRING_MAIL_PORT: "1025"                                 # Mailpit's SMTP port
     depends_on:                                                # start order
